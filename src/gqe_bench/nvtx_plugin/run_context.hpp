@@ -83,7 +83,7 @@ struct run_context {
   cupti::activity_records activity_records{};
 
   /**
-   * @brief Counter values keyed by name: CUPTI range-profiler metrics and GQE metric marks.
+   * @brief CUPTI Range Profiler counter values keyed by metric name.
    */
   std::unordered_map<std::string, double> counter_values{};
 

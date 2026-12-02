@@ -37,6 +37,11 @@ def make_data_info(**overrides: object) -> DataInfo:
         secondary_compression_ratio_threshold=2.5,
         secondary_compression_multiplier_threshold=1.5,
         use_cpu_compression=False,
+        auto_compression_selection=False,
+        auto_compression_profile="",
+        auto_compression_memcpy_bw_gibps=-1.0,
+        auto_compression_sm_advantage=-1.0,
+        compression_format_plan_path="",
     )
     defaults.update(overrides)
     return DataInfo(**defaults)
@@ -67,6 +72,7 @@ def make_query_params(**overrides: object) -> QueryParams:
         join_use_perfect_hash=False,
         join_use_mark_join=False,
         use_partition_pruning=False,
+        use_compile_time_pruning=False,
         filter_use_like_shift_and=False,
         aggregation_use_perfect_hash=False,
     )

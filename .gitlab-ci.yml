@@ -82,13 +82,14 @@ unit_tests:
   script:
     - pip install -e ./database_benchmarking_tools
     # Cheap Python-only install: GQE_BUILD_NVTX_PLUGIN=OFF and
-    # GQE_FETCH_ENGINE=OFF gate off every CMake target.
+    # GQE_FETCH_ENGINE=OFF and GQE_BUILD_DATAGEN=OFF gate off every CMake target.
     # scikit-build-core still runs CMake configure (it's the declared build
     # backend), but no compilation happens — this is effectively a Python
     # package install, just routed through CMake's project() call.
     # Also catches Python modules that fail to import without the plugin .so.
     - pip install -e '.[test]' -C cmake.define.GQE_BUILD_NVTX_PLUGIN=OFF
         -C cmake.define.GQE_FETCH_ENGINE=OFF
+        -C cmake.define.GQE_BUILD_DATAGEN=OFF
     - pytest src/gqe_bench/tests/ -v
         --ignore=src/gqe_bench/tests/integration/
   <<: *mr_rules

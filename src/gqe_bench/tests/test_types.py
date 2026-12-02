@@ -78,6 +78,13 @@ class TestSweepFieldsConsistency:
         for field_name in DATA_INFO_MAPPING.sweep_fields:
             assert field_name in field_names, f"DataInfo missing field: {field_name}"
 
+    def test_auto_compression_selection_is_a_boolean_flag(self) -> None:
+        """The engine rejects an integer for a boolean parameter, so the flag must be sent as bool."""
+        assert DATA_INFO_MAPPING.is_bool_field("auto_compression_selection")
+        assert DATA_INFO_MAPPING.is_bool_field("use_cpu_compression")
+        assert not DATA_INFO_MAPPING.is_bool_field("compression_level")
+        assert isinstance(DataInfo().auto_compression_selection, bool)
+
     def test_query_params_sweep_fields(self) -> None:
         field_names = {f.name for f in fields(QueryParams)}
         for field_name in QUERY_PARAMS_MAPPING.sweep_fields:

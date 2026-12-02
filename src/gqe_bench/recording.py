@@ -113,7 +113,8 @@ def _make_insert_class(table_name: str) -> type:
 _GqeParameters = _make_insert_class("gqe_parameters")
 _GqeDataInfoExt = _make_insert_class("gqe_data_info_ext")
 _GqeTableStats = _make_insert_class("gqe_table_stats")
-_GqeColumnStats = _make_insert_class("gqe_column_stats")
+_GqeUnitStats = _make_insert_class("gqe_unit_stats")
+_GqeUnitCandidateStats = _make_insert_class("gqe_unit_candidate_stats")
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -145,8 +146,13 @@ class _GqeConnection(ExperimentConnection):
         sql_generator.insert_or_ignore(self._cursor, entry)
         return sql_generator.select_id(self._cursor, entry)
 
-    def insert_gqe_column_stats(self, entry: _GqeColumnStats) -> None:
-        """Insert or ignore a gqe_column_stats row."""
+    def insert_gqe_unit_stats(self, entry: _GqeUnitStats) -> int:
+        """Insert or ignore a gqe_unit_stats row; return its id."""
+        sql_generator.insert_or_ignore(self._cursor, entry)
+        return sql_generator.select_id(self._cursor, entry)
+
+    def insert_gqe_unit_candidate_stats(self, entry: _GqeUnitCandidateStats) -> None:
+        """Insert a gqe_unit_candidate_stats row."""
         sql_generator.insert_or_ignore(self._cursor, entry)
 
 
@@ -524,30 +530,6 @@ def next_run_number(edb: ExperimentConnection, experiment_id: int) -> int:
     return edb._cursor.fetchone()[0]
 
 
-# One gqe_column_stats row is emitted per (column, part). The part names are the
-# established ones, kept so older and newer sweep DBs stay comparable:
-#
-#   value             fixed-width columns, from the unprefixed size columns
-#   offset / char     string columns, one row each, from offsets_ / chars_
-#
-# A column is either a string column or a fixed-width one, so it contributes
-# exactly one of these groups and sizes never double-count.
-_STRING_PARTS: tuple[tuple[str, str], ...] = (("offset", "offsets_"), ("char", "chars_"))
-_VALUE_PARTS: tuple[tuple[str, str], ...] = (("value", ""),)
-
-# Suffixes of a compression block, and the gqe_column_stats column each feeds.
-# The engine's "row group" is a slice here.
-_BLOCK_TO_COLUMN: tuple[tuple[str, str], ...] = (
-    ("compressed_size", "compressed_bytes"),
-    ("uncompressed_size", "uncompressed_bytes"),
-    ("num_compressed_row_groups", "compressed_slices"),
-    ("primary_compressed_size", "primary_compressed_bytes"),
-    ("secondary_compressed_size", "secondary_compressed_bytes"),
-    ("num_primary_compressed_row_groups", "num_primary_compressed_slices"),
-    ("num_secondary_compressed_row_groups", "num_secondary_compressed_slices"),
-)
-
-
 def query_info_id_for(edb: _GqeConnection, experiment_id: int) -> int:
     """Return the query_info id an experiment was recorded against.
 
@@ -564,21 +546,30 @@ def record_storage_stats(
     dims: DataDimensions,
     query_info_id: int,
     table_stats: pd.DataFrame,
-    column_stats: pd.DataFrame,
+    unit_stats: pd.DataFrame,
+    candidate_stats: pd.DataFrame,
 ) -> int:
     """Record engine storage statistics for the data currently loaded.
 
-    ``table_stats`` / ``column_stats`` are the engine's ``_gqe_table_stats`` and
-    ``_gqe_column_stats`` as returned by ``GqeSession.read_storage_stats``.
-    Returns the number of gqe_column_stats rows written.
+    The frames are the engine's ``_gqe_table_stats``, ``_gqe_unit_stats`` and
+    ``_gqe_unit_candidate_stats`` as returned by ``GqeSession.read_storage_stats``.
+    A unit and its candidates are named by table, column, part and row group.
+    Returns the number of gqe_unit_stats rows written.
 
     Tables with no row groups are skipped: they hold no data in memory and so
     carry no compression statistics.
     """
+    unit_key = ["table_name", "column_name", "part", "row_group"]
+    # A plan replay records no candidates, and an empty result carries no
+    # columns, so there is nothing to group by.
+    candidates_by_unit = (
+        {key: group for key, group in candidate_stats.groupby(unit_key, sort=False)}
+        if not candidate_stats.empty
+        else {}
+    )
     written = 0
     for _, t in table_stats.iterrows():
-        num_slices = int(t["num_row_groups"])
-        if num_slices == 0:
+        if int(t["num_row_groups"]) == 0:
             continue
         ts_id = edb.insert_gqe_table_stats(
             _GqeTableStats(
@@ -587,30 +578,35 @@ def record_storage_stats(
                 table_name=str(t["table_name"]),
                 columns=int(t["num_columns"]),
                 rows=int(t["num_rows"]),
-                row_groups=num_slices,
+                row_groups=int(t["num_row_groups"]),
             )
         )
-        cols = column_stats[column_stats["table_name"] == t["table_name"]]
-        for _, c in cols.iterrows():
-            # Sizes that do not apply to a column's layout come back null, so a
-            # non-null offsets_ size is what marks a string column.
-            if not pd.isna(c.get("offsets_compressed_size")):
-                parts = _STRING_PARTS
-            elif not pd.isna(c.get("compressed_size")):
-                parts = _VALUE_PARTS
-            else:
-                continue
-            for part, prefix in parts:
-                edb.insert_gqe_column_stats(
-                    _GqeColumnStats(
-                        gqe_table_stats_id=ts_id,
-                        column_name=str(c["column_name"]),
-                        column_part=part,
-                        slices=num_slices,
-                        **{dest: int(c[f"{prefix}{src}"]) for src, dest in _BLOCK_TO_COLUMN},
+        units = unit_stats[unit_stats["table_name"] == t["table_name"]]
+        for _, u in units.iterrows():
+            us_id = edb.insert_gqe_unit_stats(
+                _GqeUnitStats(
+                    gqe_table_stats_id=ts_id,
+                    column_name=str(u["column_name"]),
+                    column_part=str(u["part"]),
+                    row_group=int(u["row_group"]),
+                    element_type=str(u["element_type"]),
+                    format=str(u["format"]),
+                    backend=str(u["backend"]),
+                    uncompressed_bytes=int(u["uncompressed_size"]),
+                    compressed_bytes=int(u["compressed_size"]),
+                )
+            )
+            candidates = candidates_by_unit.get(tuple(u[unit_key]))
+            for _, c in () if candidates is None else candidates.iterrows():
+                edb.insert_gqe_unit_candidate_stats(
+                    _GqeUnitCandidateStats(
+                        unit_stats_id=us_id,
+                        format=str(c["format"]),
+                        backend=str(c["backend"]),
+                        compressed_bytes=int(c["compressed_size"]),
                     )
                 )
-                written += 1
+            written += 1
     return written
 
 

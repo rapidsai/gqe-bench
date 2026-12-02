@@ -55,6 +55,7 @@ _HANDCODED_QUERIES: tuple[str, ...] = (
     "11",
     "12",
     "13",
+    "13_apd",
     "13_bha",
     "15",
     "16",

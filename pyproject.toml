@@ -27,6 +27,8 @@ requires-python = ">=3.12"
 dependencies = [
     "json5",
     "duckdb",
+    "tpchgen-cli==3.0.0",
+    "pyhwloc",
     "pandas",
     "numpy",
     "database-benchmarking-tools",
@@ -46,6 +48,9 @@ test = ["pytest"]
 
 [project.scripts]
 gqe-bench = "gqe_bench.runner:main"
+gqe-decompression-bench = "gqe_bench.decompression.benchmark_throughput:main"
+gqe-decompression-extract = "gqe_bench.decompression.extract:main"
+gqe-decompression-report = "gqe_bench.decompression.report:main"
 
 [tool.uv]
 managed = true
@@ -58,7 +63,8 @@ cmake.source-dir = "."
 build.verbose = true
 install.strip = false
 # src-layout; see CONTRIBUTING.md §Package layout.
-wheel.packages = ["src/gqe_bench"]
+wheel.packages = ["src/gqe_bench", "scripts/tpch_datagen"]
+wheel.exclude = ["tpch_datagen/native/**"]
 sdist.include = ["**/*.sql"]
 wheel.install-dir = "gqe_bench/_artifacts"
 

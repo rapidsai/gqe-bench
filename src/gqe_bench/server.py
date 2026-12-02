@@ -81,6 +81,7 @@ class GqeServer:
         env: dict[str, str] | None = None,
         profiler: Profiler | None = None,
         shmem_policy: str = DATA_INFO_MAPPING.field_default("shmem_policy"),
+        shmem_nodes: str = DATA_INFO_MAPPING.field_default("shmem_nodes"),
     ) -> None:
         """Validate binary paths and claim the singleton slot.
 
@@ -97,6 +98,7 @@ class GqeServer:
         self._env = env
         self._profiler = profiler or NoopProfiler()
         self._shmem_policy = shmem_policy
+        self._shmem_nodes = shmem_nodes
         self._process: subprocess.Popen | None = None
         # Claim the singleton slot only after all validation has succeeded.
         # If __init__ raises before this line, the slot stays free for the
@@ -135,6 +137,10 @@ class GqeServer:
             "--shmem-policy",
             self._shmem_policy,
         ]
+        # The node manager rejects the option for a policy that takes no nodes, so an empty
+        # value is not passed.
+        if self._shmem_nodes:
+            server_argv += ["--shmem-nodes", self._shmem_nodes]
         logger.info("Starting server on %s", self._addr)
         logger.debug("server argv: %s", " ".join(server_argv))
         self._process = subprocess.Popen(

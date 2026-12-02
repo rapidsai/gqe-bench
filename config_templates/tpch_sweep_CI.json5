@@ -10,7 +10,7 @@
   // (or add "15" back) to re-enable once the engine bug is fixed.
   "queries": ["1", "2", "2_fused_filter", "3", "3_fused_filter", "4", "5", "6",
               "7", "7_fused_filter", "8", "9", "10", "10_fused_filter", "11", "12",
-              "13", "14", "16", "17", "18", "19", "20", "20_fused_filter", "21", "22"],
+              "13", "13_apd", "14", "16", "17", "18", "19", "20", "20_fused_filter", "21", "22"],
 
   "num_workers": [1, 2],
   "num_partitions": [8],
@@ -42,6 +42,7 @@
         "8",
         "10_fused_filter",
         "13",
+        "13_apd",
         "14",
         "16",
         "17",
@@ -67,6 +68,7 @@
         "2",
         "9",
         "13",
+        "13_apd",
         "14",
         "16",
         "20"

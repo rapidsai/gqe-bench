@@ -47,14 +47,11 @@ namespace gqe_bench {
 constexpr std::size_t k_max_counter_name_len = 48;
 
 /**
- * @brief Maximum number of counter values stored per slot.
- *
- * A slot carries the CUPTI range-profiler metrics requested via the metrics env var and GQE metric
- * marks such as `query_memory_peak_bytes`. A GPU can report more hardware metrics per pass than
- * any sweep is expected to request, so the cap is set well above that, at about 14 KiB of counters
- * per slot. Counters beyond the cap are dropped with a warning when the slot is filled.
+ * @brief Maximum number of CUPTI counter values stored per slot. Counter
+ * values are reduced per-rank by the range profiler's `stop()`, so the
+ * cap is the count of metrics requested via the metrics env var.
  */
-constexpr std::size_t k_max_counters = 256;
+constexpr std::size_t k_max_counters = 16;
 
 /**
  * @brief Per-slot payload capacity in bytes. Larger event sets are split

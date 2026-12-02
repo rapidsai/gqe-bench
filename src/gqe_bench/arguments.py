@@ -171,14 +171,36 @@ def _cli_converter(mapping: TableMapping, name: str) -> Callable[[str], Any]:
 
 _HELP_OVERRIDES: dict[str, str] = {
     "shmem_policy": "Shared memory allocation policy used at server startup",
-    "use_late_materialization": "Allow QEP late materialization; false forces early gathering. Ignored by legacy.",
-    "join_materialization_threshold": (
-        "QEP late materialization gathers a join output's columns from an input whose output "
-        "rows divided by its rows are below this value, in [0, 1]; 0 disables. Ignored by legacy."
+    "shmem_nodes": (
+        "NUMA nodes the shared memory segment is bound to at server startup, such as 0 or 0,2-3. "
+        "Required by the strict_node_bound policy and rejected by every other policy"
     ),
     "execution_backend": ("Backend used to execute queries: legacy_task_graph or qep_task_graph"),
     "use_partition_pruning": "Enable partition pruning (requires clustered dataset)",
+    "use_compile_time_pruning": "Prune queries during task-graph generation (requires use_partition_pruning)",
     "compression_level": "Compression level (1-12). Only takes effect with use_cpu_compression.",
+    "auto_compression_selection": (
+        "Choose each buffer's compression format automatically by estimated copy-plus-decode "
+        "time. Requires auto_compression_profile."
+    ),
+    "auto_compression_profile": (
+        "Calibration profile of the automatic selection's cost model, e.g. gb200, gb300, b200 or "
+        "rtx6000. Required with auto_compression_selection; the engine rejects unknown names."
+    ),
+    "auto_compression_memcpy_bw_gibps": (
+        "Host-to-device copy bandwidth automatic selection assumes, in GiB/s. -1 uses the "
+        "profile's. Only takes effect with auto_compression_selection."
+    ),
+    "auto_compression_sm_advantage": (
+        "Ratio by which the SM-decoded representation must beat the engine-decoded one before "
+        "automatic selection stores it. -1 uses the profile's. Only takes effect with "
+        "auto_compression_selection."
+    ),
+    "compression_format_plan_path": (
+        "JSON plan of the compression format of every unit, from the offline planner, replayed "
+        "instead of choosing the formats. Requires auto_compression_selection. The plan only "
+        "replays on the data and row groups it was made for."
+    ),
     "join_use_hash_map_cache": "Cache the join build-side hash map for multiple partitions",
 }
 
@@ -711,29 +733,11 @@ def load_config(path: str) -> dict:
     return config
 
 
-def _coerce_float_values(values: dict) -> None:
-    """Convert JSON integers in float-typed sweep lists to floats, in place.
-
-    gqe-cli types a SET value by its SQL literal, and GQE rejects an integer for a double option.
-    """
-    for mapping in (DATA_INFO_MAPPING, QUERY_PARAMS_MAPPING):
-        for name in mapping.sweep_fields:
-            entries = values.get(name)
-            if isinstance(entries, list) and mapping.field_py_type(name) is float:
-                values[name] = [
-                    float(v) if isinstance(v, int) and not isinstance(v, bool) else v
-                    for v in entries
-                ]
-
-
 def config_to_args(config: dict) -> Namespace:
     """Convert a JSON config dict to an argparse Namespace, filling defaults."""
     args_dict = _fresh_defaults()
     for key, value in config.items():
         args_dict[key] = value
-    _coerce_float_values(args_dict)
-    for override in args_dict.get("query_overrides") or []:
-        _coerce_float_values(override)
     ns = Namespace(**args_dict)
     _coerce_paths(ns)
     return ns

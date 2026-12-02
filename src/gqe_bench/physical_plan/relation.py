@@ -52,7 +52,7 @@ class AggregationKind(IntEnum):
     """
 
     SUM = 0
-    SUM_OVERFLOW = 1
+    SUM_WITH_OVERFLOW = 1
     PRODUCT = 2
     MIN = 3
     MAX = 4

@@ -102,6 +102,38 @@ class TestQuerySqlScaleFactor:
             TpchSuite.query_sql("11", -1.0)
 
 
+class TestWarnShmemDependencies:
+    def _warnings(self, config: dict, caplog: pytest.LogCaptureFixture) -> str:
+        _warn_field_dependencies(config_to_args({"dataset": "/tmp/ds", **config}))
+        return caplog.text
+
+    def test_nodes_without_a_node_bound_policy(self, caplog: pytest.LogCaptureFixture) -> None:
+        assert "only applies to the strict_node_bound policy" in self._warnings(
+            {"shmem_nodes": ["0"]}, caplog
+        )
+
+    def test_node_bound_policy_without_nodes(self, caplog: pytest.LogCaptureFixture) -> None:
+        assert "requires shmem_nodes" in self._warnings(
+            {"shmem_policy": ["strict_node_bound"]}, caplog
+        )
+
+    def test_nodes_swept_with_other_policies(self, caplog: pytest.LogCaptureFixture) -> None:
+        text = self._warnings(
+            {"shmem_policy": ["strict_node_bound", "single_arena_unplaced"], "shmem_nodes": ["0"]},
+            caplog,
+        )
+        assert "swept with every shmem_policy" in text
+
+    def test_matching_policy_and_nodes_do_not_warn(self, caplog: pytest.LogCaptureFixture) -> None:
+        text = self._warnings(
+            {"shmem_policy": ["strict_node_bound"], "shmem_nodes": ["0", "1"]}, caplog
+        )
+        assert "shmem" not in text
+
+    def test_defaults_do_not_warn(self, caplog: pytest.LogCaptureFixture) -> None:
+        assert "shmem" not in self._warnings({}, caplog)
+
+
 class TestWarnFieldDependencies:
     def test_compression_level_without_cpu_compression(
         self, caplog: pytest.LogCaptureFixture
@@ -141,6 +173,77 @@ class TestWarnFieldDependencies:
         _warn_field_dependencies(args)
         assert "zone_map_partition_size" in caplog.text
 
+    def test_auto_compression_tuning_without_selection(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        args = config_to_args(
+            {
+                "dataset": "/tmp/ds",
+                "auto_compression_selection": [False],
+                "auto_compression_memcpy_bw_gibps": [100.0],
+                "auto_compression_sm_advantage": [1.2],
+            }
+        )
+        _warn_field_dependencies(args)
+        assert "auto_compression_memcpy_bw_gibps" in caplog.text
+        assert "auto_compression_sm_advantage" in caplog.text
+
+    def test_auto_compression_tuning_with_selection(self, caplog: pytest.LogCaptureFixture) -> None:
+        args = config_to_args(
+            {
+                "dataset": "/tmp/ds",
+                "auto_compression_selection": [True],
+                "auto_compression_profile": ["gb200"],
+                "auto_compression_memcpy_bw_gibps": [100.0],
+                "auto_compression_sm_advantage": [1.2],
+            }
+        )
+        _warn_field_dependencies(args)
+        assert "auto_compression" not in caplog.text
+
+    def test_auto_compression_selection_without_profile(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        args = config_to_args({"dataset": "/tmp/ds", "auto_compression_selection": [True]})
+        _warn_field_dependencies(args)
+        assert "needs auto_compression_profile" in caplog.text
+
+    def test_plan_path_without_selection(self, caplog: pytest.LogCaptureFixture) -> None:
+        args = config_to_args(
+            {
+                "dataset": "/tmp/ds",
+                "auto_compression_selection": [False],
+                "compression_format_plan_path": ["/plans/plan.json"],
+            }
+        )
+        _warn_field_dependencies(args)
+        assert "compression_format_plan_path" in caplog.text
+
+    def test_plan_path_with_selection(self, caplog: pytest.LogCaptureFixture) -> None:
+        args = config_to_args(
+            {
+                "dataset": "/tmp/ds",
+                "auto_compression_selection": [True],
+                "auto_compression_profile": ["gb200"],
+                "compression_format_plan_path": ["/plans/plan.json"],
+            }
+        )
+        _warn_field_dependencies(args)
+        assert "compression_format_plan_path" not in caplog.text
+
+    def test_auto_compression_profile_without_selection(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        args = config_to_args(
+            {
+                "dataset": "/tmp/ds",
+                "auto_compression_selection": [False],
+                "auto_compression_profile": ["gb200"],
+            }
+        )
+        _warn_field_dependencies(args)
+        assert "auto_compression_profile" in caplog.text
+
     def test_both_set_no_warning(self, caplog: pytest.LogCaptureFixture) -> None:
         args = config_to_args(
             {
@@ -154,6 +257,33 @@ class TestWarnFieldDependencies:
         _warn_field_dependencies(args)
         assert "zone_map_partition_size" not in caplog.text
         assert "compression_level" not in caplog.text
+
+    def test_compile_time_pruning_without_partition_pruning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        args = config_to_args(
+            {
+                "dataset": "/tmp/ds",
+                "use_compile_time_pruning": [True],
+                "use_partition_pruning": [False],
+            }
+        )
+        _warn_field_dependencies(args)
+        assert "use_compile_time_pruning" in caplog.text
+
+    def test_compile_time_pruning_with_partition_pruning_no_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        args = config_to_args(
+            {
+                "dataset": "/tmp/ds",
+                "use_compile_time_pruning": [True],
+                "use_partition_pruning": [True],
+                "zone_map_partition_size": [200000],
+            }
+        )
+        _warn_field_dependencies(args)
+        assert "use_compile_time_pruning" not in caplog.text
 
 
 class TestPrune:
@@ -199,6 +329,14 @@ class TestPrune:
             make_data_info(num_row_groups=8, compression_format="snappy"),
         )
 
+    def test_zero_copy_with_automatic_selection(self) -> None:
+        # Automatic selection compresses without a configured format, so zero-copy is invalid.
+        assert _prune(
+            make_query(),
+            make_query_params(read_use_zero_copy=True, num_partitions=8),
+            make_data_info(num_row_groups=8, auto_compression_selection=True),
+        )
+
     def test_zero_copy_valid(self) -> None:
         assert not _prune(
             make_query(),
@@ -218,6 +356,13 @@ class TestPrune:
             make_query(),
             make_query_params(use_overlap_mtx=True),
             make_data_info(compression_format="snappy"),
+        )
+
+    def test_automatic_selection_with_overlap_mtx(self) -> None:
+        assert _prune(
+            make_query(),
+            make_query_params(use_overlap_mtx=True),
+            make_data_info(auto_compression_selection=True),
         )
 
     def test_perfect_hash_equals_hash_map_cache(self) -> None:

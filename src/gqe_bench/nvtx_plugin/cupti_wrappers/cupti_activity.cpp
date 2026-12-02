@@ -58,12 +58,13 @@ class activity_profiler_impl {
       CUPTI_ACTIVITY_KIND_MEMCPY,
       CUPTI_ACTIVITY_KIND_MARKER,
       CUPTI_ACTIVITY_KIND_MEM_DECOMPRESS,
+      CUPTI_ACTIVITY_KIND_RUNTIME,
     };
     for (auto k : kinds) {
       if (std::find(supported_kinds.begin(), supported_kinds.end(), k) == supported_kinds.end()) {
         throw std::invalid_argument(
           "Unsupported activity kind: " + std::to_string(static_cast<int>(k)) +
-          ". Supported kinds are: CONCURRENT_KERNEL, MEMCPY, MARKER, MEM_DECOMPRESS.");
+          ". Supported kinds are: CONCURRENT_KERNEL, MEMCPY, MARKER, MEM_DECOMPRESS, RUNTIME.");
       }
     }
 
@@ -213,6 +214,8 @@ class activity_profiler_impl {
           break;
         }
 
+        // CUPTI_ACTIVITY_KIND_RUNTIME is enabled only for its side effect (see
+        // activity_profiler's default kinds); its records are discarded here.
         default: break;
       }
     }

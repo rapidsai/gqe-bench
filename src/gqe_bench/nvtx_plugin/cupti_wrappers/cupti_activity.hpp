@@ -111,12 +111,18 @@ class activity_profiler {
    *
    * Registers CUPTI buffer callbacks and enables the requested activity kinds.
    * Equivalent to setup() in user_range_profiler.
+   *
+   * The default kinds include CUPTI_ACTIVITY_KIND_RUNTIME although its records are discarded:
+   * without it, CUPTI emits no MEMCPY record for the first memcpy on each newly created thread
+   * (the engine spawns worker threads per stage), and reports no dropped records either. Observed
+   * with CUPTI 12 and 13 on GB200.
    */
   explicit activity_profiler(std::vector<CUpti_ActivityKind> kinds = {
                                CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,
                                CUPTI_ACTIVITY_KIND_MEMCPY,
                                CUPTI_ACTIVITY_KIND_MARKER,
-                               CUPTI_ACTIVITY_KIND_MEM_DECOMPRESS});
+                               CUPTI_ACTIVITY_KIND_MEM_DECOMPRESS,
+                               CUPTI_ACTIVITY_KIND_RUNTIME});
 
   /**
    * @brief Destruct and disable the session.

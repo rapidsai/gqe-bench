@@ -185,6 +185,13 @@ EXECUTION_BACKENDS = frozenset(
 )
 
 
+# Boolean engine parameters whose names do not follow the use_ convention.
+# A sweep field is sent to the engine under its own name, so a flag whose
+# engine name has no use_ prefix must be listed here to be sent as a boolean
+# rather than as an integer, which the engine rejects.
+BOOL_FIELDS_WITHOUT_USE_PREFIX: frozenset[str] = frozenset({"auto_compression_selection"})
+
+
 class TableMapping:
     """Maps sweep fields to DB columns, auto-derived from PRAGMA.
 
@@ -254,7 +261,7 @@ class TableMapping:
             return False
         if self._table.defaults.get(name) not in (0, 1):
             return False
-        return name.startswith("use_") or "_use_" in name
+        return name.startswith("use_") or "_use_" in name or name in BOOL_FIELDS_WITHOUT_USE_PREFIX
 
     def field_py_type(self, name: str) -> type:
         """Return the Python type of a sweep field: ``bool`` for boolean flags, else by SQLite type."""

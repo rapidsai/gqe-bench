@@ -31,7 +31,7 @@ import logging
 import sys
 import threading
 import time
-from argparse import Namespace
+from argparse import ArgumentParser, Namespace
 
 # Valid --log-level values mapped to logging thresholds. QUIET maps to None,
 # the sentinel for the logging.disable() off switch rather than a threshold.
@@ -92,6 +92,21 @@ class _SpdlogFormatter(logging.Formatter):
         finally:
             record.levelname = original
             del record.native_thread
+
+
+def add_log_level_argument(parser: ArgumentParser) -> None:
+    """Give a plain-argparse CLI the same --log-level the runner's config field provides.
+
+    `configure_logging` expects an already-normalized level, which `choices` plus an upper-casing
+    `type` supply here without a separate validation pass.
+    """
+    parser.add_argument(
+        "--log-level",
+        type=str.upper,
+        choices=tuple(LOG_LEVELS),
+        default="INFO",
+        help="Logging verbosity",
+    )
 
 
 def configure_logging(args: Namespace) -> None:

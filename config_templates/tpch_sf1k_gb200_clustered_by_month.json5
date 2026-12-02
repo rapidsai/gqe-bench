@@ -12,6 +12,15 @@
   "use_cpu_compression": [true], //slows down comp speed but great IO
   "compression_level": [12],
   "secondary_compression_format": ["cascaded"],
+  // Automatic per-buffer format selection with the calibration profile named below. When true the engine
+  // compresses every buffer with lz4 and with the SM-decoded candidates and keeps the one that
+  // is cheaper to copy plus decode; compression_format and secondary_compression_format then
+  // only set the fallback for the lz4 side. Set to [false, true] to compare against the
+  // configured formats.
+  "auto_compression_selection": [false],
+  "auto_compression_profile": ["gb200"], // calibration profile; required when selection is on
+  "auto_compression_memcpy_bw_gibps": [-1.0], // GiB/s; -1 uses the profile's
+  "auto_compression_sm_advantage": [-1.0], // -1 uses the profile's; > 1.0 keeps a margin for the SM side
   "use_overlap_mtx": [false], // Change to false when running with compression enabled
   "join_use_mark_join": [false],
   "join_use_perfect_hash": [false, true], // pruned against join_use_hash_map_cache so exactly one is on

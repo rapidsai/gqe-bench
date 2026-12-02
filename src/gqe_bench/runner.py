@@ -80,7 +80,7 @@ def _run_group(
                 if qi_id not in stats_recorded:
                     rows = record_storage_stats(edb, dims, qi_id, *storage_stats)
                     stats_recorded.add(qi_id)
-                    logger.debug("Recorded %d column-stats rows for %s", rows, query.name)
+                    logger.debug("Recorded %d unit-stats rows for %s", rows, query.name)
 
             edb.commit()
 

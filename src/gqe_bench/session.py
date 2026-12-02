@@ -75,12 +75,22 @@ LOAD_ALL_COLUMNS: Final = None
 _LOAD_ENGINE_NAME_OVERRIDES: dict[str, str] = {
     "num_row_groups": "num_partitions",
 }
-_LOAD_NON_SET_FIELDS: frozenset[str] = frozenset({"storage_device_kind", "shmem_policy"})
+_LOAD_NON_SET_FIELDS: frozenset[str] = frozenset(
+    {"storage_device_kind", "shmem_policy", "shmem_nodes"}
+)
+# Engine parameters where -1 means "use the calibration profile's value" and is the engine's
+# default. It is not sent: gqe-cli parses `-1.0` as a unary minus and sends it as a string,
+# which the engine rejects for a double. The server is fresh for every load group, so leaving
+# the parameter unset is the same as setting it to -1.
+_LOAD_UNSET_SENTINEL_FIELDS: frozenset[str] = frozenset(
+    {"auto_compression_memcpy_bw_gibps", "auto_compression_sm_advantage"}
+)
 
 # Engine-side statistics system tables, registered by the node manager
 # (gqe/include/gqe/node_manager/stats_tables.hpp).
 _TABLE_STATS: Final = "_gqe_table_stats"
-_COLUMN_STATS: Final = "_gqe_column_stats"
+_UNIT_STATS: Final = "_gqe_unit_stats"
+_UNIT_CANDIDATE_STATS: Final = "_gqe_unit_candidate_stats"
 
 
 class RestartRequired(RuntimeError):
@@ -192,6 +202,7 @@ class GqeSession:
                         env=self._env,
                         profiler=self._profiler,
                         shmem_policy=self._data_info.shmem_policy,
+                        shmem_nodes=self._data_info.shmem_nodes,
                     )
                 )
             except (ServerAlreadyRunning, ServerStartFailed) as e:
@@ -292,6 +303,8 @@ class GqeSession:
             for f in DATA_INFO_MAPPING.sweep_fields:
                 if f in _LOAD_NON_SET_FIELDS:
                     continue
+                if f in _LOAD_UNSET_SENTINEL_FIELDS and getattr(self._data_info, f) == -1:
+                    continue
                 self._cli.set_optimization_parameter(
                     _LOAD_ENGINE_NAME_OVERRIDES.get(f, f),
                     getattr(self._data_info, f),
@@ -338,12 +351,12 @@ class GqeSession:
         except GqeCliError as e:
             raise RestartRequired(str(e)) from e
 
-    def read_storage_stats(self) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+    def read_storage_stats(self) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | None:
         """Read the engine's storage statistics for the data currently loaded.
 
-        ``_gqe_table_stats`` and ``_gqe_column_stats`` are queryable system
-        tables, so this is an ordinary SELECT rather than a side channel.
-        Returns ``(table_stats, column_stats)``.
+        ``_gqe_table_stats``, ``_gqe_unit_stats`` and ``_gqe_unit_candidate_stats``
+        are queryable system tables, so this is an ordinary SELECT rather than a
+        side channel. Returns ``(table_stats, unit_stats, candidate_stats)``.
 
         On GqeCliError:
           * server alive -> None (caller records no statistics).
@@ -361,13 +374,17 @@ class GqeSession:
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 out = {}
-                for key, table in (("table", _TABLE_STATS), ("column", _COLUMN_STATS)):
+                for key, table in (
+                    ("table", _TABLE_STATS),
+                    ("unit", _UNIT_STATS),
+                    ("candidate", _UNIT_CANDIDATE_STATS),
+                ):
                     path = Path(tmp) / f"{key}.parquet"
                     self._cli.prepare(
                         QuerySource.SQL, f"SELECT * FROM {table}".encode()
                     ).with_timeout().with_parquet(path).execute()
                     out[key] = pd.read_parquet(path)
-            return out["table"], out["column"]
+            return out["table"], out["unit"], out["candidate"]
         except GqeCliError as e:
             if not self._server.is_alive():
                 raise RestartRequired(str(e)) from e

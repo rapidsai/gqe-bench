@@ -50,7 +50,7 @@ class TestTpchSuite:
         assert len(get_suite(TpchSuite.NAME).available_queries(QuerySource.SQL, None)) == 22
 
     def test_handcoded_queries_count(self) -> None:
-        assert len(get_suite(TpchSuite.NAME).available_queries(QuerySource.HANDCODED, None)) == 27
+        assert len(get_suite(TpchSuite.NAME).available_queries(QuerySource.HANDCODED, None)) == 28
 
     def test_query_filter(self) -> None:
         qs = get_suite(TpchSuite.NAME).available_queries(QuerySource.SQL, ["1", "5", "10"])

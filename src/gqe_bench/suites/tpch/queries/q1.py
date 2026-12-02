@@ -53,43 +53,26 @@ def build_plan(
             ]
         )
 
-    tax_factor = one + CR(6)
     discounted_price = CR(3) * (one - CR(1))
-    charge = discounted_price * tax_factor
-    shipdate_condition = CR(0) <= DateLiteral("1998-09-02")
-    returnflag, linestatus = CR(4), CR(5)
-    discount, quantity, extendedprice = CR(1), CR(2), CR(3)
-    is_qep = execution_backend == QEP_TASKGRAPH_EXECUTION_BACKEND
-    if is_qep:
-        # Materialize the discounted price once and derive the charge from it, rather than
-        # evaluating extendedprice * (1 - discount) a second time inside the charge expression.
+    charge = discounted_price * (one + CR(6))
+    if execution_backend == QEP_TASKGRAPH_EXECUTION_BACKEND:
         lineitem = lineitem.project(
-            [CR(0), CR(1), CR(2), CR(3), CR(4), CR(5), CR(6), discounted_price]
+            [CR(0), CR(1), CR(2), CR(3), CR(4), CR(5), CR(6), discounted_price, charge]
         )
-        lineitem = lineitem.project(
-            [CR(0), CR(1), CR(2), CR(3), CR(4), CR(5), CR(6), CR(7), CR(7) * tax_factor]
-        )
-        # Filter on l_shipdate and keep only the columns the aggregate reads, dropping
-        # l_shipdate and l_tax. The filter follows the projections because a QEP projection
-        # over masked input nulls the rejected rows, and the perfect-hash aggregate rejects
-        # nullable input.
-        lineitem = lineitem.filter(shipdate_condition, [1, 2, 3, 4, 5, 7, 8])
-        discount, quantity, extendedprice = CR(0), CR(1), CR(2)
-        returnflag, linestatus = CR(3), CR(4)
-        discounted_price = CR(5)
-        charge = CR(6)
+        discounted_price = CR(7)
+        charge = CR(8)
 
     agg = lineitem.aggregate(
-        [returnflag, linestatus],
+        [CR(4), CR(5)],
         [
-            ("sum", quantity),
-            ("sum", extendedprice),
+            ("sum", CR(2)),
+            ("sum", CR(3)),
             ("sum", discounted_price),
             ("sum", charge),
-            ("sum", discount),
-            ("count_all", discount),
+            ("sum", CR(1)),
+            ("count_all", CR(1)),
         ],
-        None if is_qep else shipdate_condition,
+        CR(0) <= DateLiteral("1998-09-02"),
         perfect_hashing=True,
     )
 

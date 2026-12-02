@@ -1,0 +1,605 @@
+{
+ "units": [
+  {
+   "table": "customer",
+   "column": "c_acctbal",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_address",
+   "part": "chars",
+   "format": "ans",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_address",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_comment",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_comment",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_custkey",
+   "part": "value",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_mktsegment",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_mktsegment",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_name",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_name",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_nationkey",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_phone",
+   "part": "chars",
+   "format": "ans",
+   "backend": "sm"
+  },
+  {
+   "table": "customer",
+   "column": "c_phone",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_comment",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_comment",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_commitdate",
+   "part": "value",
+   "format": "bitpacking",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_discount",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_extendedprice",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_linenumber",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_linestatus",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_orderkey",
+   "part": "value",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_partkey",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_quantity",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_receiptdate",
+   "part": "value",
+   "format": "bitpacking",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_returnflag",
+   "part": "value",
+   "format": "ans",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_shipdate",
+   "part": "value",
+   "format": "bitpacking",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_shipinstruct",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_shipinstruct",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_shipmode",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_shipmode",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_suppkey",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "lineitem",
+   "column": "l_tax",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "nation",
+   "column": "n_comment",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "nation",
+   "column": "n_comment",
+   "part": "offsets",
+   "format": "none"
+  },
+  {
+   "table": "nation",
+   "column": "n_name",
+   "part": "chars",
+   "format": "none"
+  },
+  {
+   "table": "nation",
+   "column": "n_name",
+   "part": "offsets",
+   "format": "none"
+  },
+  {
+   "table": "nation",
+   "column": "n_nationkey",
+   "part": "value",
+   "format": "bitpacking",
+   "backend": "sm"
+  },
+  {
+   "table": "nation",
+   "column": "n_regionkey",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_clerk",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_clerk",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_comment",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_comment",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_custkey",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_orderdate",
+   "part": "value",
+   "format": "bitpacking",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_orderkey",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_orderpriority",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_orderpriority",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_orderstatus",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_shippriority",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "orders",
+   "column": "o_totalprice",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_brand",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_brand",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_comment",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_comment",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_container",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_container",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_mfgr",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_mfgr",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_name",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_name",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_partkey",
+   "part": "value",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_retailprice",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_size",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_type",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "part",
+   "column": "p_type",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "partsupp",
+   "column": "ps_availqty",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "partsupp",
+   "column": "ps_comment",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "partsupp",
+   "column": "ps_comment",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "partsupp",
+   "column": "ps_partkey",
+   "part": "value",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "partsupp",
+   "column": "ps_suppkey",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "partsupp",
+   "column": "ps_supplycost",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "region",
+   "column": "r_comment",
+   "part": "chars",
+   "format": "none"
+  },
+  {
+   "table": "region",
+   "column": "r_comment",
+   "part": "offsets",
+   "format": "none"
+  },
+  {
+   "table": "region",
+   "column": "r_name",
+   "part": "chars",
+   "format": "none"
+  },
+  {
+   "table": "region",
+   "column": "r_name",
+   "part": "offsets",
+   "format": "none"
+  },
+  {
+   "table": "region",
+   "column": "r_regionkey",
+   "part": "value",
+   "format": "none"
+  },
+  {
+   "table": "supplier",
+   "column": "s_acctbal",
+   "part": "value",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_address",
+   "part": "chars",
+   "format": "ans",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_address",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_comment",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_comment",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_name",
+   "part": "chars",
+   "format": "lz4",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_name",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_nationkey",
+   "part": "value",
+   "format": "bitcomp",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_phone",
+   "part": "chars",
+   "format": "ans",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_phone",
+   "part": "offsets",
+   "format": "cascaded",
+   "backend": "sm"
+  },
+  {
+   "table": "supplier",
+   "column": "s_suppkey",
+   "part": "value",
+   "format": "cascaded",
+   "backend": "sm"
+  }
+ ]
+}

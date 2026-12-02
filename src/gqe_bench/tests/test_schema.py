@@ -269,3 +269,52 @@ def test_shmem_policy_recording_and_best_view(tmp_path: Path, storage_kind: str)
         assert schema.DataInfo(**schema.DATA_INFO_MAPPING.extract(row)).shmem_policy == (
             "future_engine_policy"
         )
+
+
+def test_a_load_sets_the_plan_path_before_the_backend_and_selection() -> None:
+    """GQE validates the parameters after every SET, and accepts selection with the backend de only
+    once the plan path is set, so a load has to set the plan path first."""
+    from gqe_bench.schema import DATA_INFO_MAPPING
+
+    fields = DATA_INFO_MAPPING.sweep_fields
+    plan = fields.index("compression_format_plan_path")
+    assert plan < fields.index("decompression_backend")
+    assert plan < fields.index("auto_compression_selection")
+
+
+def test_shmem_nodes_recording_and_best_view(tmp_path: Path) -> None:
+    """The node list distinguishes extension rows and survives selection for replay."""
+    from gqe_bench.recording import _GqeConnection, insert_data_dimensions
+    from gqe_bench.tests.helpers import make_data_info
+
+    db_path = tmp_path / "nodes.db3"
+    with closing(_GqeConnection(db_path, "test")) as edb:
+        edb.executescript(schema._load_base_schema())
+        edb.executescript(schema._load_gqe_extension())
+        bound = {"shmem_policy": "strict_node_bound"}
+        none = insert_data_dimensions(edb, make_data_info())
+        node0 = insert_data_dimensions(edb, make_data_info(**bound, shmem_nodes="0"))
+        node1 = insert_data_dimensions(edb, make_data_info(**bound, shmem_nodes="1"))
+        assert len({none.data_info_ext_id, node0.data_info_ext_id, node1.data_info_ext_id}) == 3
+        assert insert_data_dimensions(edb, make_data_info(**bound, shmem_nodes="0")) == node0
+        edb._cursor.execute("INSERT INTO query_info(q_id, q_name) VALUES (1, 'Q1')")
+        edb._cursor.execute(
+            "INSERT INTO gqe_parameters(p_id, p_sut_info_id) VALUES (1, ?)", (_GQE_SUT_ID,)
+        )
+        for exp_id, dims, duration in [(1, none, 3.0), (2, node0, 2.0), (3, node1, 1.0)]:
+            edb._cursor.execute(
+                "INSERT INTO experiment(e_id, e_sut_info_id, e_parameters_id, "
+                "e_data_info_id, e_query_info_id, e_sample_size, e_data_info_ext_id) "
+                "VALUES (?, ?, 1, ?, 1, 2, ?)",
+                (exp_id, _GQE_SUT_ID, dims.data_info_id, dims.data_info_ext_id),
+            )
+            edb._cursor.executemany(
+                "INSERT INTO run(r_experiment_id, r_number, r_duration_s) VALUES (?, ?, ?)",
+                [(exp_id, 0, duration), (exp_id, 1, duration)],
+            )
+        edb._cursor.execute("SELECT * FROM gqe_best_parameters_validated")
+        rows = edb._cursor.fetchall()
+        assert len(rows) == 1
+        row = dict(zip((col[0] for col in edb._cursor.description), rows[0], strict=True))
+        best = schema.DataInfo(**schema.DATA_INFO_MAPPING.extract(row))
+        assert (best.shmem_policy, best.shmem_nodes) == ("strict_node_bound", "1")

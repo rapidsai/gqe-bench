@@ -476,12 +476,6 @@ void agg_protocol::fill_scalar_fields(agg_slot& slot, run_context const& ctx) no
     ++n;
   }
   slot.num_counters = n;
-  if (ctx.counter_values.size() > k_max_counters) {
-    GQE_BENCH_LOG_WARN("Dropped {} of {} counters for this run; a slot holds at most {}",
-                       ctx.counter_values.size() - k_max_counters,
-                       ctx.counter_values.size(),
-                       k_max_counters);
-  }
 }
 
 void agg_protocol::publish(cupti::activity_records activity, std::uint64_t& own_gen)

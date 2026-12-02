@@ -43,9 +43,39 @@ from gqe_bench.suites import get_suite
 
 logger = logging.getLogger(__name__)
 
+# The GQE policy that binds the shared memory segment to the nodes of shmem_nodes.
+_NODE_BOUND_POLICY = "strict_node_bound"
+
+
+def _warn_shmem_dependencies(args: Namespace) -> None:
+    """Warn about a sweep that pairs shmem_nodes with a policy that cannot use it."""
+    policies = args.shmem_policy or [DATA_INFO_MAPPING.field_default("shmem_policy")]
+    has_nodes = any(args.shmem_nodes or [])
+    binds_nodes = _NODE_BOUND_POLICY in policies
+
+    if has_nodes and not binds_nodes:
+        logger.warning(
+            "shmem_nodes=%s only applies to the %s policy, and GQE rejects it for %s",
+            args.shmem_nodes,
+            _NODE_BOUND_POLICY,
+            policies,
+        )
+    if binds_nodes and not has_nodes:
+        logger.warning("shmem_policy=%s requires shmem_nodes to be set", _NODE_BOUND_POLICY)
+    if has_nodes and binds_nodes and len(policies) > 1:
+        logger.warning(
+            "shmem_nodes=%s is swept with every shmem_policy in %s, and GQE rejects the "
+            "combinations with a policy other than %s",
+            args.shmem_nodes,
+            policies,
+            _NODE_BOUND_POLICY,
+        )
+
 
 def _warn_field_dependencies(args: Namespace) -> None:
     """Warn about sweep fields that only take effect with a companion field."""
+    _warn_shmem_dependencies(args)
+
     compression_level = args.compression_level
     use_cpu = args.use_cpu_compression
     default_level = DATA_INFO_MAPPING.field_default("compression_level")
@@ -58,6 +88,36 @@ def _warn_field_dependencies(args: Namespace) -> None:
         logger.warning(
             "compression_level=%s has no effect without use_cpu_compression=True",
             compression_level,
+        )
+
+    auto_selection = args.auto_compression_selection
+    selection_on = auto_selection is not None and True in auto_selection
+    for name in (
+        "auto_compression_profile",
+        "auto_compression_memcpy_bw_gibps",
+        "auto_compression_sm_advantage",
+    ):
+        values = getattr(args, name)
+        default = DATA_INFO_MAPPING.field_default(name)
+        if values is not None and values != [default] and not selection_on:
+            logger.warning(
+                "%s=%s has no effect without auto_compression_selection=True", name, values
+            )
+
+    plans = args.compression_format_plan_path
+    default_plan = DATA_INFO_MAPPING.field_default("compression_format_plan_path")
+    if plans is not None and plans != [default_plan] and not selection_on:
+        logger.warning(
+            "compression_format_plan_path=%s has no effect without "
+            "auto_compression_selection=True",
+            plans,
+        )
+
+    profiles = args.auto_compression_profile
+    if selection_on and (profiles is None or "" in profiles):
+        logger.warning(
+            "auto_compression_selection=True needs auto_compression_profile; the engine rejects "
+            "selection without one"
         )
 
     zone_map = args.zone_map_partition_size
@@ -73,6 +133,14 @@ def _warn_field_dependencies(args: Namespace) -> None:
             "use_partition_pruning=True requires zone_map_partition_size to be set",
         )
 
+    compile_time_pruning = args.use_compile_time_pruning
+    pruning_disabled = pruning is None or True not in pruning
+
+    if compile_time_pruning is not None and True in compile_time_pruning and pruning_disabled:
+        logger.warning(
+            "use_compile_time_pruning=True has no effect without use_partition_pruning=True",
+        )
+
 
 def _prune(query: Query, qp: QueryParams, di: DataInfo, *, num_gpus: int = 1) -> bool:
     """Return True if this (Query, QueryParams) combination should be skipped."""
@@ -83,11 +151,14 @@ def _prune(query: Query, qp: QueryParams, di: DataInfo, *, num_gpus: int = 1) ->
         return True
     if qp.read_use_zero_copy and di.storage_device_kind == "parquet_file":
         return True
-    if qp.read_use_zero_copy and di.compression_format != "none":
+    # Automatic selection stores compressed columns even when no format is configured, so it
+    # excludes the same execution parameters a configured format does.
+    stores_compressed = di.compression_format != "none" or di.auto_compression_selection
+    if qp.read_use_zero_copy and stores_compressed:
         return True
     if qp.num_workers > qp.num_partitions:
         return True
-    if di.compression_format != "none" and qp.use_overlap_mtx:
+    if stores_compressed and qp.use_overlap_mtx:
         return True
     # Perfect hash doesn't support hash map cache; one must be on, other off (gqe#161)
     # Performance is extremely bad with neither enabled

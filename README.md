@@ -39,6 +39,9 @@ uv pip install --system -e . -C cmake.define.GQE_NVCOMP_SOURCE_DIR=<path_to_nvco
 
 Primarily used for benchmarking TPC-H queries using GQE, but can run custom queries on custom dataset as well.
 
+The real-column compression-ratio/decompression-throughput workflow is documented in
+[`docs/decompression_benchmark.md`](docs/decompression_benchmark.md).
+
 Basic command for running the benchmark after [installation](#installation):
 
 ```bash
@@ -91,13 +94,25 @@ See `config_templates/tpch_sweep_CI.json5` for the canonical, tested example. A 
 
 The `query_overrides` section is a list of override objects. Each object has a `queries` field containing a list of query strings (matched exactly) that the overrides apply to. When an override specifies a parameter, it replaces the global config value for that query. Parameters not specified in any override inherit from the global config. If a query matches multiple override entries, their values are merged (keeping unique values).
 
-Override-able parameters: `execution_backend`, `num_partitions`, `num_workers`, `use_overlap_mtx`, `join_use_hash_map_cache`, `read_use_zero_copy`, `join_use_unique_keys`, `join_use_perfect_hash`, `join_use_mark_join`, `use_partition_pruning`, `filter_use_like_shift_and`, `aggregation_use_perfect_hash`, `use_ast_jit`, `use_late_materialization`, `join_materialization_threshold`.
+Override-able parameters: `execution_backend`, `num_partitions`, `num_workers`, `use_overlap_mtx`, `join_use_hash_map_cache`, `read_use_zero_copy`, `join_use_unique_keys`, `join_use_perfect_hash`, `join_use_mark_join`, `use_partition_pruning`, `filter_use_like_shift_and`, `aggregation_use_perfect_hash`, `use_ast_jit`.
 
 `execution_backend` selects the backend GQE uses to execute a query. The currently supported values are `legacy_task_graph` (the default) and `qep_task_graph`. The `qep_task_graph` backend currently supports one GPU only.
 
 `shmem_policy` selects the shared memory allocation policy at server startup (default: `single_arena_unplaced`). Use a list in JSON5 or `--shmem-policy <name> [<name> ...]` on the command line to sweep policies. Names are passed unchanged to GQE, which validates them. Each data load group starts a fresh server; the queries and parameter sets within that group share the server and loaded data. This also resets the server's memory pools between groups.
 
-The output DB records policy separately from storage kind, in `gqe_data_info_ext.de_shmem_policy`. Policy is recorded even for `parquet_file` storage because the server still creates shared memory. Best-parameter views retain the selected row's policy for pretuned replay.
+The output DB records policy separately from storage kind, in `gqe_data_info_ext.de_shmem_policy`, and the node set in `de_shmem_nodes`. Policy is recorded even for `parquet_file` storage because the server still creates shared memory. Best-parameter views retain the selected row's policy for pretuned replay.
+
+`shmem_nodes` gives the NUMA nodes that the shared memory segment is bound to at server startup, as a list such as `0` or `0,2-3` (default: empty). Sweep node sets like policies, with `--shmem-nodes <nodes> [<nodes> ...]` or `"shmem_nodes": ["0", "1"]` in JSON5.
+
+- The `strict_node_bound` policy requires `shmem_nodes`, and every other policy rejects it. GQE validates the value, and the server is passed `--shmem-nodes` only when it is not empty.
+- The two fields form a cross product, so a sweep that pairs nodes with another policy starts a server that GQE rejects. gqe-bench warns about such a sweep. Sweep node-bound and other policies in separate runs.
+- With several nodes in a set, the kernel keeps the segment inside the set but does not spread it. See GQE's `docs/tuning/shared-memory-layout.md`.
+
+### Automatic compression selection and plan replay
+
+`auto_compression_selection` lets the engine choose the compression format of every buffer from a calibrated cost model. It needs `auto_compression_profile`, the name of the calibration profile (for example `gb200`, `gb300`, `b200` or `rtx6000`). `auto_compression_memcpy_bw_gibps` and `auto_compression_sm_advantage` override the profile's host-to-device bandwidth (GiB/s) and SM advantage; the default `-1` uses the profile's values and is not sent to the engine.
+
+A load with selection on records every unit's size and every candidate format's size in `gqe_unit_stats` and `gqe_unit_candidate_stats`. GQE's `scripts/storage_aware/sample_milp.py` plans the formats offline from these tables, and `compression_format_plan_path` replays the resulting JSON plan instead of choosing the formats. The plan replays only on the data and row groups it was made for, and requires `auto_compression_selection`. The engine rejects a plan that names a column the load does not write, so make the plan from a sweep with `load_all_data: true` and replay it with `load_all_data: true`; with `false`, each query loads only its own columns. A replay chooses no candidates, so `gqe_unit_candidate_stats` stays empty for it. See GQE's `docs/storage-aware-compression.md`.
 
 Validation runs when `solution` (a reference-results directory) is set; omit it to skip validation.
 
@@ -301,3 +316,60 @@ The `protobuf` runtime is deliberately not declared in `pyproject.toml`. Generat
 ### NVTX range names come from GQE
 
 The range names the plugin matches, the outer `execute_plan` range and its inner stages, are emitted by GQE itself and appear as literals in `stages.hpp.in`. Renaming one requires a coordinated change on the GQE side, not just a CMake edit.
+
+## Data generation
+
+Generate data with tpcgen-rs, format it for GQE, and optionally cluster orders and lineitem. CPU parallelism is selected automatically from the allowed logical CPUs and physical cores.
+
+### Setup
+
+Run inside the GQE container with its `gqe` conda environment active. The standard [gqe-bench installation](#installation) includes datagen. The `GQE_BUILD_DATAGEN` CMake option defaults to `ON`.
+
+For datagen alone, install from the repository root without the engine or NVTX plugin:
+
+```bash
+uv pip install --system -e . \
+  -C cmake.define.GQE_FETCH_ENGINE=OFF \
+  -C cmake.define.GQE_BUILD_NVTX_PLUGIN=OFF
+```
+
+Both paths use the same dependency definitions and shared container libraries.
+
+### Usage
+
+Run from the repository root. The output directory must be new; all eight tables are generated by default.
+
+```bash
+python scripts/generate_tpch_dataset.py --scale-factor 1000 \
+  --output /scratch/datasets/sf1000_chunk16m_id64
+
+python scripts/generate_tpch_dataset.py --scale-factor 1000 --cluster by-month \
+  --output /scratch/datasets/sf1000_id64_clustered_by_month \
+  --work-dir /scratch/tpch-work
+```
+
+`--cluster by-date` selects date-ranked groups. Both clustering methods require orders and lineitem; the other six tables keep their base format. Use `--tables` to select tables. All options are documented in the help:
+
+```bash
+python scripts/generate_tpch_dataset.py --help
+```
+
+### Output
+
+Each table has its own directory. Data files use Snappy compression, nullable columns, decimal(12,2) and 64-bit keys by default.
+
+| Layout | Filenames | Default file sizing | Default row-group sizing |
+|---|---|---|---|
+| Base | `<table>0000.snappy.parquet` | 16,000,000 rows per file | 1,048,576 rows |
+| By month (orders and lineitem) | `<table>__YYYY-MM.snappy.parquet` | One file per month | 122,880 rows |
+| By date (orders and lineitem) | `<table>__row_group_<id>.snappy.parquet` | 16,000,000 rows per file | 10,000,000-row logical groups and Parquet target |
+
+The clustering methods are adapted from manual-zone-map-pruning: `cluster-by-month.py` for month clustering, and `cluster-lineitem.py` and `cluster-orders.py` for date clustering.
+
+Month clustering groups lineitem by shipdate and orders by orderdate, then sorts each month by orderkey.
+
+Date clustering divides date-ordered rows into files, then sorts each file's logical groups by orderkey.
+
+`--chunk-size` sets rows per base or by-date file. `--rows-per-row-group` overrides both formatting and clustering row-group sizes. Arrow uses exact counts; DuckDB rounds up to a multiple of 2,048, with a minimum of 2,048. Final files and row groups can be smaller.
+
+`--work-dir` sets the scratch parent directory; the default is the output's parent. Temporary inputs are deleted as stages finish, and cleanup completes before exit. Failures retain remaining scratch and incomplete output; retry with a new output path.

@@ -122,8 +122,6 @@ class TestParseArgs:
                 "2",
                 "--compression-ratio-threshold",
                 "1.5",
-                "--join-materialization-threshold",
-                "0",
                 "--zone-map-partition-size",
                 "1000",
                 "--use-cpu-compression",
@@ -135,32 +133,10 @@ class TestParseArgs:
         )
         assert args.num_workers == [1, 2]
         assert args.compression_ratio_threshold == [1.5]
-        assert args.join_materialization_threshold == [0.0]
-        assert all(type(v) is float for v in args.join_materialization_threshold)
         assert args.zone_map_partition_size == [1000]
         assert args.use_cpu_compression == [False, True]
         assert all(type(v) is bool for v in args.use_cpu_compression)
         assert args.compression_format == ["lz4"]
-
-    def test_json_integers_become_floats_for_float_options(self, tmp_path: Path) -> None:
-        """GQE rejects an integer literal for a double option, so JSON 0 is sent as 0.0."""
-        config_file = tmp_path / "config.json5"
-        config = {
-            "dataset": "/d",
-            "join_materialization_threshold": [0, 0.1],
-            "query_overrides": [{"queries": ["1"], "join_materialization_threshold": [1]}],
-        }
-        config_file.write_text(json.dumps(config))
-        args = parse_args(["--json", str(config_file)])
-        assert args.join_materialization_threshold == [0.0, 0.1]
-        assert all(type(v) is float for v in args.join_materialization_threshold)
-        assert type(args.query_overrides[0]["join_materialization_threshold"][0]) is float
-
-    def test_late_materialization_defaults_to_true(self) -> None:
-        """The option matches GQE's default and accepts both values from the CLI."""
-        assert parse_args(["--dataset", "/d"]).use_late_materialization == [True]
-        args = parse_args(["--dataset", "/d", "--use-late-materialization", "false", "true"])
-        assert args.use_late_materialization == [False, True]
 
     @pytest.mark.parametrize("value", ["1", "0", "yes", "maybe"])
     def test_invalid_bool_sweep_value_rejected(self, value: str) -> None:
@@ -216,6 +192,7 @@ class TestGetQueryExecutionParams:
             "num_partitions": [1, 2, 4, 8],
             "num_workers": [1],
             "use_partition_pruning": [False],
+            "use_compile_time_pruning": [False],
             "use_overlap_mtx": [True],
             "read_use_zero_copy": [False],
             "filter_use_like_shift_and": [True],
@@ -223,8 +200,6 @@ class TestGetQueryExecutionParams:
             "join_use_unique_keys": [True],
             "join_use_perfect_hash": [False],
             "join_use_mark_join": [False],
-            "use_late_materialization": [True],
-            "join_materialization_threshold": [0.1],
             "aggregation_use_perfect_hash": [True],
             "use_ast_jit": [False],
             "query_source": ["sql"],

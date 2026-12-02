@@ -56,8 +56,8 @@ def _mock_gqe_session() -> MagicMock:
     """Mock GqeSession for _run_group tests, with storage statistics off.
 
     ``MagicMock(spec=...)`` would otherwise make ``read_storage_stats`` return a
-    MagicMock, which _run_group treats as a real ``(table_stats, column_stats)``
-    pair. Tests that exercise the recording path set the return value instead.
+    MagicMock, which _run_group treats as real statistics. Tests that exercise
+    the recording path set the return value instead.
     """
     session = MagicMock(spec=GqeSession)
     session.read_storage_stats.return_value = None
@@ -282,6 +282,32 @@ class TestGqeSessionLoadData:
         session.load_data()
         assert (
             call.set_optimization_parameter("serialized_dataset_location", "/ds")
+            in cli.method_calls
+        )
+
+    def test_unset_cost_overrides_are_not_sent(self) -> None:
+        """-1 selects the profile's value; gqe-cli cannot send a negative double."""
+        session, cli, _ = _session_with_mocks()
+        session.load_data()
+        sent = {c.args[0] for c in cli.set_optimization_parameter.call_args_list}
+        assert "auto_compression_memcpy_bw_gibps" not in sent
+        assert "auto_compression_sm_advantage" not in sent
+        assert "auto_compression_profile" in sent
+
+    def test_explicit_cost_overrides_are_sent(self) -> None:
+        session, cli, _ = _session_with_mocks()
+        session._data_info = make_data_info(
+            storage_device_kind="shared_segment_memory",
+            auto_compression_memcpy_bw_gibps=100.0,
+            auto_compression_sm_advantage=1.5,
+        )
+        session.load_data()
+        assert (
+            call.set_optimization_parameter("auto_compression_memcpy_bw_gibps", 100.0)
+            in cli.method_calls
+        )
+        assert (
+            call.set_optimization_parameter("auto_compression_sm_advantage", 1.5)
             in cli.method_calls
         )
 
@@ -542,15 +568,15 @@ class TestRunGroupStorageStats:
         from gqe_bench.runner import _run_group
 
         session = _mock_gqe_session()
-        table_stats, column_stats = MagicMock(), MagicMock()
-        session.read_storage_stats.return_value = (table_stats, column_stats)
+        stats = (MagicMock(), MagicMock(), MagicMock())
+        session.read_storage_stats.return_value = stats
 
         _run_group(session, self._make_group(), MagicMock(), _make_sweep(self._mock_db_mgr()))
 
         # The engine is read once per data load, not once per experiment.
         session.read_storage_stats.assert_called_once()
         assert mock_stats.call_count == 2
-        assert mock_stats.call_args.args[-2:] == (table_stats, column_stats)
+        assert mock_stats.call_args.args[-3:] == stats
 
     @patch("gqe_bench.runner.record_storage_stats", return_value=3)
     @patch("gqe_bench.runner.query_info_id_for", return_value=7)
@@ -570,7 +596,7 @@ class TestRunGroupStorageStats:
         from gqe_bench.runner import _run_group
 
         session = _mock_gqe_session()
-        session.read_storage_stats.return_value = (MagicMock(), MagicMock())
+        session.read_storage_stats.return_value = (MagicMock(), MagicMock(), MagicMock())
 
         _run_group(session, self._make_group(), MagicMock(), _make_sweep(self._mock_db_mgr()))
         mock_stats.assert_called_once()

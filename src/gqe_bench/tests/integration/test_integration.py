@@ -120,6 +120,7 @@ class TestRunnerMain:
                 "join_use_perfect_hash": [True],
                 "join_use_mark_join": [False],
                 "use_partition_pruning": [False],
+                "use_compile_time_pruning": [False],
                 "filter_use_like_shift_and": [False],
                 "aggregation_use_perfect_hash": [False],
                 "use_ast_jit": [False],

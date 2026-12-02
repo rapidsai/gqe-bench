@@ -69,6 +69,29 @@ class TestGqeServer:
             "single_arena_unplaced" if policy is None else policy
         )
 
+    @pytest.mark.parametrize("nodes", [None, "", "0,2-3"])
+    def test_start_passes_shmem_nodes_only_when_set(self, nodes: str | None) -> None:
+        kwargs = {} if nodes is None else {"shmem_nodes": nodes}
+        srv = GqeServer(
+            Path("/bin/server"),
+            Path("/bin/task_manager"),
+            shmem_policy="strict_node_bound",
+            **kwargs,
+        )
+        proc = MagicMock()
+        proc.poll.return_value = None
+        with (
+            patch.object(srv, "_cleanup_shared_memory"),
+            patch("gqe_bench.server.subprocess.Popen", return_value=proc) as popen,
+            patch("gqe_bench.server.socket.create_connection"),
+        ):
+            srv._start()
+        argv = popen.call_args.args[0]
+        if nodes:
+            assert argv[argv.index("--shmem-nodes") + 1] == nodes
+        else:
+            assert "--shmem-nodes" not in argv
+
     def test_singleton_enforcement(self) -> None:
         GqeServer(Path("/bin/server"), Path("/bin/task_manager"))
         with pytest.raises(ServerAlreadyRunning, match="Only one GqeServer"):

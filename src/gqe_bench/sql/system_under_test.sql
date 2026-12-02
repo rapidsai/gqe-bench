@@ -37,9 +37,8 @@ CREATE TABLE gqe_parameters(
   p_join_use_unique_keys INTEGER NOT NULL DEFAULT 1,
   p_join_use_perfect_hash INTEGER NOT NULL DEFAULT 0,
   p_join_use_mark_join INTEGER NOT NULL DEFAULT 1,
-  p_use_late_materialization INTEGER NOT NULL DEFAULT 1,
-  p_join_materialization_threshold REAL NOT NULL DEFAULT 0.1,
   p_use_partition_pruning INTEGER NOT NULL DEFAULT 0,
+  p_use_compile_time_pruning INTEGER NOT NULL DEFAULT 0,
   p_filter_use_like_shift_and INTEGER NOT NULL DEFAULT 1,
   p_aggregation_use_perfect_hash INTEGER NOT NULL DEFAULT 0,
   p_use_ast_jit INTEGER NOT NULL DEFAULT 0,
@@ -55,9 +54,8 @@ CREATE TABLE gqe_parameters(
     p_join_use_unique_keys,
     p_join_use_perfect_hash,
     p_join_use_mark_join,
-    p_use_late_materialization,
-    p_join_materialization_threshold,
     p_use_partition_pruning,
+    p_use_compile_time_pruning,
     p_filter_use_like_shift_and,
     p_aggregation_use_perfect_hash,
     p_use_ast_jit
@@ -73,6 +71,8 @@ CREATE TABLE gqe_data_info_ext(
   de_id INTEGER PRIMARY KEY,
   de_data_info_id INTEGER NOT NULL,
   de_shmem_policy TEXT NOT NULL DEFAULT 'single_arena_unplaced',
+  -- NUMA node list such as '0,2-3'. Empty for a policy that takes none.
+  de_shmem_nodes TEXT NOT NULL DEFAULT '',
   de_num_row_groups INTEGER NOT NULL DEFAULT 14,
   de_compression_format TEXT NOT NULL DEFAULT 'none',
   de_compression_chunk_size INTEGER NOT NULL DEFAULT 131072,
@@ -81,12 +81,31 @@ CREATE TABLE gqe_data_info_ext(
   de_secondary_compression_format TEXT NOT NULL DEFAULT 'none',
   de_secondary_compression_ratio_threshold REAL NOT NULL DEFAULT 2.5,
   de_secondary_compression_multiplier_threshold REAL NOT NULL DEFAULT 1.5,
+  -- JSON plan of the format of every compression unit, replayed instead of choosing the formats
+  -- (gqe: compression_format_plan_path). The empty string means no plan. A plan is made offline
+  -- from a load's gqe_unit_stats, and replays only on the data and row groups it was made for.
+  -- It comes before de_decompression_backend and de_auto_compression_selection: the sweep sets
+  -- the fields in this order and gqe validates after each SET, and it accepts selection with the
+  -- backend de only once the plan path is set.
+  de_compression_format_plan_path TEXT NOT NULL DEFAULT '',
   de_decompression_backend TEXT NOT NULL DEFAULT 'auto',
   de_use_cpu_compression INTEGER NOT NULL DEFAULT 0,
   de_compression_level INTEGER NOT NULL DEFAULT 10,
+  -- Automatic per-buffer format selection (gqe: auto_compression_selection). A boolean flag
+  -- whose name does not follow the use_ convention because it must match the engine
+  -- parameter; schema.py lists it explicitly.
+  de_auto_compression_selection INTEGER NOT NULL DEFAULT 0,
+  -- Calibration profile of the cost model, e.g. 'gb200'. Required by the engine when
+  -- selection is on; the empty string is the engine's "no profile".
+  de_auto_compression_profile TEXT NOT NULL DEFAULT '',
+  -- Overrides of the profile's host-to-device bandwidth (GiB/s) and SM advantage. -1 is the
+  -- engine's default and means the profile's value.
+  de_auto_compression_memcpy_bw_gibps REAL NOT NULL DEFAULT -1.0,
+  de_auto_compression_sm_advantage REAL NOT NULL DEFAULT -1.0,
   UNIQUE (
     de_data_info_id,
     de_shmem_policy,
+    de_shmem_nodes,
     de_num_row_groups,
     de_compression_format,
     de_compression_chunk_size,
@@ -97,7 +116,12 @@ CREATE TABLE gqe_data_info_ext(
     de_secondary_compression_multiplier_threshold,
     de_decompression_backend,
     de_use_cpu_compression,
-    de_compression_level
+    de_compression_level,
+    de_auto_compression_selection,
+    de_auto_compression_profile,
+    de_auto_compression_memcpy_bw_gibps,
+    de_auto_compression_sm_advantage,
+    de_compression_format_plan_path
   ),
   FOREIGN KEY (de_data_info_id) REFERENCES data_info(d_id)
 );
@@ -127,43 +151,72 @@ CREATE TABLE gqe_table_stats(
   FOREIGN KEY (ts_query_info_id) REFERENCES query_info(q_id)
 );
 
+-- GQE compression unit statistics.
+
+-- A fact table with one row per compression unit: one part of one column in one row group, which the
+-- engine compresses and stores in a single format. It references the gqe_table_stats table of the
+-- load it was recorded for.
+--
+-- us_column_part is 'value' for a fixed-width column, 'chars' and 'offsets' for a string column and
+-- 'null_mask' for the null mask of a compressed column. us_format is 'none' for a unit stored
+-- uncompressed, which then has no decode backend: us_backend is 'none'.
+CREATE TABLE gqe_unit_stats(
+  us_id INTEGER PRIMARY KEY,
+  us_gqe_table_stats_id INTEGER NOT NULL,
+  us_column_name TEXT NOT NULL,
+  us_column_part TEXT NOT NULL,
+  us_row_group INTEGER NOT NULL,
+  us_element_type TEXT NOT NULL,
+  us_format TEXT NOT NULL,
+  us_backend TEXT NOT NULL,
+  us_uncompressed_bytes INTEGER NOT NULL,
+  us_compressed_bytes INTEGER NOT NULL,
+  us_compression_ratio REAL GENERATED ALWAYS AS (CAST(us_uncompressed_bytes AS REAL) / us_compressed_bytes) VIRTUAL,
+  UNIQUE (
+    us_gqe_table_stats_id,
+    us_column_name,
+    us_column_part,
+    us_row_group
+  ),
+  FOREIGN KEY (us_gqe_table_stats_id) REFERENCES gqe_table_stats(ts_id)
+);
+
+-- GQE compression unit candidate statistics.
+
+-- A fact table with one row per format a compression unit was compressed with while its format was
+-- chosen, including the stored one. Its uncompressed size is the unit's. A unit whose format a plan
+-- gave, or that was restored from a snapshot, has no candidates. Automatic selection compresses LZ4
+-- and Snappy once for each backend, so those formats can appear twice for a unit, told apart by the
+-- backend whose pass compressed them ('auto' outside automatic selection).
+CREATE TABLE gqe_unit_candidate_stats(
+  uc_id INTEGER PRIMARY KEY,
+  uc_unit_stats_id INTEGER NOT NULL,
+  uc_format TEXT NOT NULL,
+  uc_backend TEXT NOT NULL,
+  uc_compressed_bytes INTEGER NOT NULL,
+  FOREIGN KEY (uc_unit_stats_id) REFERENCES gqe_unit_stats(us_id)
+);
+
 -- GQE Column statistics information.
 
--- A fact table that contains metadata about each columns used during query execution.
--- It references the gqe_table_stats table to associate the statistics with a specific table within a specific data configuration.
---
--- String columns have separate entries for their char and offset parts, distinguished by the cs_column_part field.
--- For string columns, cs_column_name will be the same for both entries, but cs_column_part will be 'char' for the character data and 'offset' for the offsets.
--- For non-string columns, the cs_column_part is set to 'value'.
-CREATE TABLE gqe_column_stats(
-  cs_id INTEGER PRIMARY KEY,
-  cs_gqe_table_stats_id INTEGER NOT NULL,
-  cs_column_name TEXT NOT NULL,
-  cs_column_part TEXT NOT NULL,
-  cs_compressed_bytes INTEGER NOT NULL,
-  cs_uncompressed_bytes INTEGER NOT NULL,
-  cs_compression_ratio REAL GENERATED ALWAYS AS (CAST(cs_uncompressed_bytes AS REAL) / cs_compressed_bytes) VIRTUAL,
-  cs_slices INTEGER NOT NULL,
-  cs_compressed_slices INTEGER NOT NULL,
-  cs_primary_compressed_bytes INTEGER NOT NULL,
-  cs_secondary_compressed_bytes INTEGER NOT NULL,
-  cs_num_primary_compressed_slices INTEGER NOT NULL,
-  cs_num_secondary_compressed_slices INTEGER NOT NULL,
-  UNIQUE (
-    cs_gqe_table_stats_id,
-    cs_column_name,
-    cs_column_part,
-    cs_compressed_bytes,
-    cs_uncompressed_bytes,
-    cs_slices,
-    cs_compressed_slices,
-    cs_primary_compressed_bytes,
-    cs_secondary_compressed_bytes,
-    cs_num_primary_compressed_slices,
-    cs_num_secondary_compressed_slices
-  ),
-  FOREIGN KEY (cs_gqe_table_stats_id) REFERENCES gqe_table_stats(ts_id)
-);
+-- The units of each column part of a table, summed over the row groups. A column part is
+-- compressed in slices, one per row group, so cs_slices counts the units and cs_compressed_slices
+-- those stored compressed.
+CREATE VIEW gqe_column_stats AS
+  SELECT
+    us_gqe_table_stats_id AS cs_gqe_table_stats_id,
+    us_column_name AS cs_column_name,
+    us_column_part AS cs_column_part,
+    SUM(us_compressed_bytes) AS cs_compressed_bytes,
+    SUM(us_uncompressed_bytes) AS cs_uncompressed_bytes,
+    CAST(SUM(us_uncompressed_bytes) AS REAL) / SUM(us_compressed_bytes) AS cs_compression_ratio,
+    COUNT(*) AS cs_slices,
+    SUM(us_format != 'none') AS cs_compressed_slices
+    FROM gqe_unit_stats
+    GROUP BY us_gqe_table_stats_id,
+             us_column_name,
+             us_column_part
+                ;
 
 -- Add reference to gqe_data_info_ext in experiment table.
 ALTER TABLE experiment ADD COLUMN e_data_info_ext_id INTEGER NOT NULL REFERENCES gqe_data_info_ext(de_id);
@@ -393,9 +446,8 @@ CREATE VIEW _gqe_data_base_view AS
       p_join_use_unique_keys,
       p_join_use_perfect_hash,
       p_join_use_mark_join,
-      p_use_late_materialization,
-      p_join_materialization_threshold,
       p_use_partition_pruning,
+      p_use_compile_time_pruning,
       p_filter_use_like_shift_and,
       p_aggregation_use_perfect_hash,
       p_use_ast_jit,
@@ -409,6 +461,7 @@ CREATE VIEW _gqe_data_base_view AS
       d_scale_factor,
       de_data_info_id,
       de_shmem_policy,
+      de_shmem_nodes,
       de_num_row_groups,
       de_compression_format,
       de_compression_chunk_size,
@@ -420,6 +473,11 @@ CREATE VIEW _gqe_data_base_view AS
       de_decompression_backend,
       de_use_cpu_compression,
       de_compression_level,
+      de_auto_compression_selection,
+      de_auto_compression_profile,
+      de_auto_compression_memcpy_bw_gibps,
+      de_auto_compression_sm_advantage,
+      de_compression_format_plan_path,
       avg(r_duration_s) AS r_avg_duration_s,
       min(r_duration_s) AS r_min_duration_s,
       max(r_duration_s) AS r_max_duration_s,
@@ -446,9 +504,8 @@ CREATE VIEW _gqe_data_base_view AS
       p_join_use_unique_keys,
       p_join_use_perfect_hash,
       p_join_use_mark_join,
-      p_use_late_materialization,
-      p_join_materialization_threshold,
       p_use_partition_pruning,
+      p_use_compile_time_pruning,
       p_filter_use_like_shift_and,
       p_aggregation_use_perfect_hash,
       p_use_ast_jit,
@@ -462,6 +519,7 @@ CREATE VIEW _gqe_data_base_view AS
       d_decimal_type,
       de_data_info_id,
       de_shmem_policy,
+      de_shmem_nodes,
       de_num_row_groups,
       de_compression_format,
       de_compression_chunk_size,
@@ -472,7 +530,12 @@ CREATE VIEW _gqe_data_base_view AS
       de_secondary_compression_multiplier_threshold,
       de_decompression_backend,
       de_use_cpu_compression,
-      de_compression_level;
+      de_compression_level,
+      de_auto_compression_selection,
+      de_auto_compression_profile,
+      de_auto_compression_memcpy_bw_gibps,
+      de_auto_compression_sm_advantage,
+      de_compression_format_plan_path;
 
 -- Best GQE optimization parameters per query and per decimal type.
 --
@@ -586,10 +649,6 @@ CREATE VIEW gqe_compression_stats AS
     cs_compression_ratio,
     cs_slices,
     cs_compressed_slices,
-    cs_primary_compressed_bytes,
-    cs_secondary_compressed_bytes,
-    cs_num_primary_compressed_slices,
-    cs_num_secondary_compressed_slices,
     q_name,
     q_suite,
     q_source,
@@ -621,11 +680,7 @@ CREATE VIEW gqe_compression_stats_per_table AS
     SUM(cs_uncompressed_bytes) AS total_uncompressed_bytes,
     CAST(SUM(cs_uncompressed_bytes) AS REAL) / SUM(cs_compressed_bytes) AS avg_compression_ratio,
     SUM(cs_slices) AS total_slices,
-    SUM(cs_compressed_slices) AS total_compressed_slices,
-    SUM(cs_primary_compressed_bytes) AS total_primary_compressed_bytes,
-    SUM(cs_secondary_compressed_bytes) AS total_secondary_compressed_bytes,
-    SUM(cs_num_primary_compressed_slices) AS total_num_primary_compressed_slices,
-    SUM(cs_num_secondary_compressed_slices) AS total_num_secondary_compressed_slices
+    SUM(cs_compressed_slices) AS total_compressed_slices
     FROM gqe_compression_stats
     GROUP BY ts_data_info_ext_id,
              ts_table_name,
@@ -655,17 +710,89 @@ CREATE VIEW gqe_compression_stats_per_data_info AS
     SUM(cs_uncompressed_bytes) AS total_uncompressed_bytes,
     CAST(SUM(cs_uncompressed_bytes) AS REAL) / SUM(cs_compressed_bytes) AS avg_compression_ratio,
     SUM(cs_slices) AS total_slices,
-    SUM(cs_compressed_slices) AS total_compressed_slices,
-    SUM(cs_primary_compressed_bytes) AS total_primary_compressed_bytes,
-    SUM(cs_secondary_compressed_bytes) AS total_secondary_compressed_bytes,
-    SUM(cs_num_primary_compressed_slices) AS total_num_primary_compressed_slices,
-    SUM(cs_num_secondary_compressed_slices) AS total_num_secondary_compressed_slices
+    SUM(cs_compressed_slices) AS total_compressed_slices
     FROM gqe_compression_stats
     GROUP BY ts_data_info_ext_id,
              q_name,
              q_suite,
              q_source,
              d_scale_factor
+                ;
+
+-- GQE stored formats per column part.
+--
+-- A column part holds one unit per row group, and each unit can be stored in a different format and
+-- decoded on a different backend. This view reports that choice as a distribution: the units of
+-- each column part per stored format and backend, with their bytes.
+CREATE VIEW gqe_unit_formats_per_column AS
+  SELECT
+    ts_data_info_ext_id,
+    ts_table_name,
+    q_name,
+    us_column_name,
+    us_column_part,
+    us_format,
+    us_backend,
+    COUNT(*) AS units,
+    SUM(us_uncompressed_bytes) AS uncompressed_bytes,
+    SUM(us_compressed_bytes) AS compressed_bytes
+    FROM gqe_unit_stats us
+    JOIN gqe_table_stats ts ON us.us_gqe_table_stats_id = ts.ts_id
+    JOIN query_info q ON ts.ts_query_info_id = q.q_id
+    GROUP BY ts_data_info_ext_id,
+             ts_table_name,
+             q_name,
+             us_column_name,
+             us_column_part,
+             us_format,
+             us_backend
+                ;
+
+-- GQE stored formats per table.
+--
+-- The distribution of gqe_unit_formats_per_column over all the columns of a table.
+CREATE VIEW gqe_unit_formats_per_table AS
+  SELECT
+    ts_data_info_ext_id,
+    ts_table_name,
+    q_name,
+    us_format,
+    us_backend,
+    SUM(units) AS units,
+    SUM(uncompressed_bytes) AS uncompressed_bytes,
+    SUM(compressed_bytes) AS compressed_bytes
+    FROM gqe_unit_formats_per_column
+    GROUP BY ts_data_info_ext_id,
+             ts_table_name,
+             q_name,
+             us_format,
+             us_backend
+                ;
+
+-- GQE candidate formats per table.
+--
+-- What every candidate format of each backend would have stored for the units of a table, next to
+-- what was stored, so a format that lost can be compared with the ones that won.
+CREATE VIEW gqe_unit_candidates_per_table AS
+  SELECT
+    ts_data_info_ext_id,
+    ts_table_name,
+    q_name,
+    uc_format,
+    uc_backend,
+    COUNT(*) AS candidates,
+    SUM(us_uncompressed_bytes) AS uncompressed_bytes,
+    SUM(uc_compressed_bytes) AS compressed_bytes,
+    CAST(SUM(us_uncompressed_bytes) AS REAL) / SUM(uc_compressed_bytes) AS compression_ratio
+    FROM gqe_unit_candidate_stats uc
+    JOIN gqe_unit_stats us ON uc.uc_unit_stats_id = us.us_id
+    JOIN gqe_table_stats ts ON us.us_gqe_table_stats_id = ts.ts_id
+    JOIN query_info q ON ts.ts_query_info_id = q.q_id
+    GROUP BY ts_data_info_ext_id,
+             ts_table_name,
+             q_name,
+             uc_format,
+             uc_backend
                 ;
 
 COMMIT TRANSACTION;

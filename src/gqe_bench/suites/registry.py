@@ -16,13 +16,14 @@
 """Suite class registry."""
 
 from gqe_bench.suites.base import Suite
+from gqe_bench.suites.decompression import DecompressionSuite
 from gqe_bench.suites.tpch import TpchSuite
 
 # Registered suite classes. Suites are stateless; the registry returns the
 # class itself, and callers invoke its classmethods. Unknown names fall back
 # to the generic ``Suite`` base class, which raises on suite-specialized
 # methods (e.g. ``to_ddl``, ``query_sql``).
-_REGISTRY: dict[str, type[Suite]] = {cls.NAME: cls for cls in [TpchSuite]}
+_REGISTRY: dict[str, type[Suite]] = {cls.NAME: cls for cls in [TpchSuite, DecompressionSuite]}
 
 
 def get_suite(suite_name: str) -> type[Suite]:

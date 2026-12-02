@@ -302,3 +302,27 @@ def test_shmem_policy_creates_distinct_groups(
         )
     groups = _groups(args, fake_schema_ddl)
     assert {g.data_info.shmem_policy for g in groups} == set(policies)
+
+
+def test_shmem_nodes_creates_distinct_groups(fake_dataset: Path, fake_schema_ddl: str) -> None:
+    """Node lists are a data dimension, and the empty default applies when none is given."""
+    args = parse_args(
+        [
+            "--dataset",
+            str(fake_dataset),
+            "--queries",
+            "1",
+            "--shmem-policy",
+            "strict_node_bound",
+            "--shmem-nodes",
+            "0",
+            "0,2-3",
+        ]
+    )
+    groups = _groups(args, fake_schema_ddl)
+    assert {g.data_info.shmem_nodes for g in groups} == {"0", "0,2-3"}
+
+    default = _groups(
+        parse_args(["--dataset", str(fake_dataset), "--queries", "1"]), fake_schema_ddl
+    )
+    assert {g.data_info.shmem_nodes for g in default} == {""}

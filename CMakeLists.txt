@@ -13,7 +13,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-cmake_minimum_required(VERSION 4.0 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.26 FATAL_ERROR)
 
 option(GQE_BUILD_NVTX_PLUGIN
        "Build the gqe_bench NVTX plugin shared library (libgqe_bench.so)" ON)
@@ -25,6 +25,7 @@ option(GQE_ENABLE_PUBLIC_BUILD
        "Enable building for external user (affects the fetched GQE engine)" ON)
 option(GQE_BUILD_PLUGIN_TESTS
        "Build the plugin C++ unit tests (requires nvcc + fetches gtest)" OFF)
+option(GQE_BUILD_DATAGEN "Build the TPC-H data generator formatter binding" ON)
 
 if(GQE_FETCH_ENGINE OR GQE_BUILD_PLUGIN_TESTS)
   if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
@@ -88,10 +89,10 @@ if(GQE_FETCH_ENGINE)
                   ${_gqe_options})
   else()
     set(GQE_GIT_REPOSITORY
-        "https://gitlab-master.nvidia.com/Devtech-Compute/gqe.git"
+        "https://github.com/rapidsai/gqe.git"
         CACHE STRING "Git repository URL for gqe")
     set(GQE_GIT_TAG
-        "0c64b05420a4b451d82c05b52d4aca0c1a9f8c11"
+        "vldb-2027-submission"
         CACHE STRING "Git tag/commit for gqe")
 
     message(STATUS "Using GQE from repository: ${GQE_GIT_REPOSITORY}")
@@ -115,6 +116,12 @@ if(GQE_FETCH_ENGINE)
   install(PROGRAMS ${GQE_RUST_TARGET_DIR}/release/gqe-cli
           DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+endif()
+
+# Datagen can also be built without the engine, using the same Python package
+# installation and the container's shared Arrow/PyArrow dependencies.
+if(GQE_BUILD_DATAGEN)
+  add_subdirectory(scripts/tpch_datagen/native)
 endif()
 
 # NVTX plugin (LD_PRELOAD'd libgqe_bench.so that observes GQE's NVTX ranges via
